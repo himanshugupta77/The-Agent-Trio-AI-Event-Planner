@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800">
+  <defs><linearGradient id="night" y2="1"><stop stop-color="#29314d"/><stop offset=".62" stop-color="#424a68"/><stop offset="1" stop-color="#d08a74"/></linearGradient><radialGradient id="moon"><stop stop-color="#fff3d1"/><stop offset="1" stop-color="#f3bc83"/></radialGradient><filter id="grain"><feTurbulence baseFrequency=".75" numOctaves="2" seed="7"/><feColorMatrix values=".5 0 0 0 .3 .5 0 0 0 .25 .5 0 0 0 .2 0 0 0 .13 0"/></filter></defs>
+  <rect width="600" height="800" fill="url(#night)"/><circle cx="315" cy="235" r="140" fill="url(#moon)" opacity=".92"/>
+  <path d="M0 510 112 387l108 101 120-159 128 149 132-118v440H0Z" fill="#30354c"/><path d="M0 610q150-90 293-15t307-24v229H0Z" fill="#22283b"/>
+  <ellipse cx="299" cy="645" rx="154" ry="52" fill="#d99876"/><ellipse cx="299" cy="638" rx="128" ry="39" fill="#f1c6a0"/>
+  <path d="M270 628v-50q29-40 58 0v50Z" fill="#6c5260"/><path d="M280 578q19-24 38 0" fill="none" stroke="#f9dfbd" stroke-width="5"/>
+  <g fill="#f3c89b"><circle cx="146" cy="592" r="18"/><circle cx="195" cy="573" r="15"/><circle cx="405" cy="574" r="16"/><circle cx="461" cy="600" r="19"/></g>
+  <g fill="#41485b"><path d="M128 655q18-52 36 0Z"/><path d="M179 641q16-44 32 0Z"/><path d="M389 644q17-48 34 0Z"/><path d="M443 661q19-53 38 0Z"/></g>
+  <g fill="#ffe8bd"><circle cx="62" cy="134" r="4"/><circle cx="120" cy="305" r="3"/><circle cx="497" cy="271" r="4"/><circle cx="537" cy="116" r="3"/><circle cx="454" cy="382" r="3"/><circle cx="68" cy="397" r="2"/></g>
+  <path d="M84 230q38 16 76 0M434 463q38 16 76 0" fill="none" stroke="#f4c9a0" stroke-width="2" opacity=".65"/>
+  <rect width="600" height="800" filter="url(#grain)" opacity=".16"/>
+</svg>
