@@ -1,15 +1,17 @@
-import { mkdirSync } from "node:fs"
-import { dirname, resolve } from "node:path"
-import { DatabaseSync } from "node:sqlite"
-import { applyMigrations } from "./migrations.js"
+import { PostgresPlanRepository } from "./postgres-repository.js"
+import { SQLitePlanRepository } from "./sqlite-repository.js"
+import type { PlanRepository } from "./repository.js"
 
-const defaultDatabasePath = process.env.VERCEL === "1" ? "/tmp/agent-trio-planner.sqlite" : "data/planner.sqlite"
+export { openDatabase } from "./sqlite.js"
 
-export function openDatabase(path = process.env.DATABASE_PATH || defaultDatabasePath): DatabaseSync {
-  const databasePath = path === ":memory:" ? path : resolve(path)
-  if (databasePath !== ":memory:") mkdirSync(dirname(databasePath), { recursive: true })
-  const db = new DatabaseSync(databasePath, { timeout: 5_000 })
-  db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;")
-  applyMigrations(db)
-  return db
+export function createPlanRepository(): PlanRepository {
+  const connectionString = process.env.DATABASE_URL?.trim()
+  const isVercel = process.env.VERCEL === "1"
+
+  if (connectionString) return new PostgresPlanRepository(connectionString, isVercel)
+  if (isVercel) {
+    throw new Error("DATABASE_URL is required on Vercel. Configure it with the pooled Neon Postgres connection string.")
+  }
+
+  return new SQLitePlanRepository()
 }

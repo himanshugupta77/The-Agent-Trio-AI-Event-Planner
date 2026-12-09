@@ -4,11 +4,10 @@ import { createServer } from "node:http"
 import { fileURLToPath } from "node:url"
 import { dirname, resolve } from "node:path"
 import { configureApp } from "./application.js"
-import { openDatabase } from "./db/database.js"
+import { createPlanRepository } from "./db/database.js"
 
 const isVercel = process.env.VERCEL === "1"
-const databasePath = process.env.DATABASE_PATH || (isVercel ? "/tmp/agent-trio-planner.sqlite" : undefined)
-const database = openDatabase(databasePath)
+const database = createPlanRepository()
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const app = express()
 configureApp(app, database, isVercel ? {} : { webRoot: resolve(projectRoot, "dist") })
@@ -26,8 +25,7 @@ if (!isVercel) {
 
   function close(): void {
     server.close(() => {
-      database.close()
-      process.exit(0)
+      void database.close().finally(() => process.exit(0))
     })
   }
   process.on("SIGINT", close)

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto"
 import { Router, type Request, type Response } from "express"
 import { z } from "zod"
-import { deletePlan, getPlan, insertPlan, listPlans, updateChecklistItem, updatePlan } from "../db/plans.js"
 import { eventInputSchema } from "../schemas.js"
 import { runAgentWorkflow } from "../orchestrator.js"
 import type { WorkflowEvent, WorkflowProgress } from "../types.js"
-import type { DatabaseSync } from "node:sqlite"
 import { HttpError } from "../errors.js"
+import type { PlanRepository } from "../db/repository.js"
+import type { PlanRecord } from "../types.js"
 
 const revisionRequestSchema = z.object({ revisionNote: z.string().trim().max(2000).optional().default("") }).strict()
 const checklistUpdateSchema = z.object({ completed: z.boolean() }).strict()
@@ -50,15 +50,15 @@ function routeParam(request: Request, name: string): string {
   return resolved
 }
 
-async function execute(request: Request, response: Response, db: DatabaseSync, task: "generate" | "revise"): Promise<void> {
+async function execute(request: Request, response: Response, db: PlanRepository, task: "generate" | "revise"): Promise<void> {
   const streaming = wantsStream(request)
   let event: ReturnType<typeof eventInputSchema.parse> | undefined
-  let previous: NonNullable<Awaited<ReturnType<typeof getPlan>>>["plan"] | undefined
+  let previous: PlanRecord["plan"] | undefined
   let revisionNote = ""
   if (task === "generate") {
     event = validateBody(eventInputSchema, request.body)
   } else {
-    const existing = getPlan(db, routeParam(request, "id"))
+    const existing = await db.getPlan(routeParam(request, "id"))
     if (!existing) throw new HttpError(404, "plan_not_found", "This saved plan could not be found.")
     const input = validateBody(revisionRequestSchema, request.body ?? {})
     event = existing.event
@@ -74,26 +74,12 @@ async function execute(request: Request, response: Response, db: DatabaseSync, t
     let record
     if (task === "generate") {
       record = { id: randomUUID(), ...generated, createdAt: now, updatedAt: now }
-      db.exec("BEGIN IMMEDIATE")
-      try {
-        insertPlan(db, record)
-        db.exec("COMMIT")
-      } catch (error) {
-        db.exec("ROLLBACK")
-        throw error
-      }
+      await db.insertPlan(record)
     } else {
-      const existing = getPlan(db, routeParam(request, "id"))
+      const existing = await db.getPlan(routeParam(request, "id"))
       if (!existing) throw new HttpError(404, "plan_not_found", "This saved plan could not be found.")
       record = { id: existing.id, ...generated, createdAt: existing.createdAt, updatedAt: now }
-      db.exec("BEGIN IMMEDIATE")
-      try {
-        if (!updatePlan(db, record)) throw new HttpError(404, "plan_not_found", "This saved plan could not be found.")
-        db.exec("COMMIT")
-      } catch (error) {
-        db.exec("ROLLBACK")
-        throw error
-      }
+      if (!(await db.updatePlan(record))) throw new HttpError(404, "plan_not_found", "This saved plan could not be found.")
     }
 
     if (streaming) {
@@ -112,24 +98,24 @@ async function execute(request: Request, response: Response, db: DatabaseSync, t
   }
 }
 
-export function createPlansRouter(db: DatabaseSync, generationLimiter: ReturnType<typeof import("express-rate-limit").rateLimit>): Router {
+export function createPlansRouter(db: PlanRepository, generationLimiter: ReturnType<typeof import("express-rate-limit").rateLimit>): Router {
   const router = Router()
-  router.get("/", (_request: Request, response: Response) => response.json({ plans: listPlans(db) }))
+  router.get("/", async (_request: Request, response: Response) => response.json({ plans: await db.listPlans() }))
   router.post("/generate", generationLimiter, async (request: Request, response: Response) => execute(request, response, db, "generate"))
-  router.get("/:id", (request: Request, response: Response) => {
-    const plan = getPlan(db, routeParam(request, "id"))
+  router.get("/:id", async (request: Request, response: Response) => {
+    const plan = await db.getPlan(routeParam(request, "id"))
     if (!plan) throw new HttpError(404, "plan_not_found", "This saved plan could not be found.")
     response.json({ plan })
   })
   router.post("/:id/revise", generationLimiter, async (request: Request, response: Response) => execute(request, response, db, "revise"))
-  router.patch("/:id/checklist/:itemId", (request: Request, response: Response) => {
+  router.patch("/:id/checklist/:itemId", async (request: Request, response: Response) => {
     const input = validateBody(checklistUpdateSchema, request.body)
-    const plan = updateChecklistItem(db, routeParam(request, "id"), routeParam(request, "itemId"), input.completed)
+    const plan = await db.updateChecklistItem(routeParam(request, "id"), routeParam(request, "itemId"), input.completed)
     if (!plan) throw new HttpError(404, "plan_item_not_found", "This plan or checklist item could not be found.")
     response.json({ plan })
   })
-  router.delete("/:id", (request: Request, response: Response) => {
-    if (!deletePlan(db, routeParam(request, "id"))) throw new HttpError(404, "plan_not_found", "This saved plan could not be found.")
+  router.delete("/:id", async (request: Request, response: Response) => {
+    if (!(await db.deletePlan(routeParam(request, "id")))) throw new HttpError(404, "plan_not_found", "This saved plan could not be found.")
     response.status(204).end()
   })
   return router

@@ -7,7 +7,7 @@
 ![Gemini](https://img.shields.io/badge/AI-Google%20Gemini-8E75B2?logo=googlegemini&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 
-The Agent Trio is an AI-powered event-planning application. A React workspace sends an event brief to three server-side Gemini roles: **Mastermind** structures the work, **Workhorse** drafts the schedule, budget and checklist, and **Devil's Advocate** reviews the plan and can request corrections. Completed plans and checklist progress are stored in SQLite.
+The Agent Trio is an AI-powered event-planning application. A React workspace sends an event brief to three server-side Gemini roles: **Mastermind** structures the work, **Workhorse** drafts the schedule, budget and checklist, and **Devil's Advocate** reviews the plan and can request corrections. Plans and checklist progress use local SQLite during development and Neon Postgres when `DATABASE_URL` is configured.
 
 The original six-scene Glyph Fan animated landing page remains at `/`; the separate planning workspace is at `/planner`.
 
@@ -59,7 +59,7 @@ The Agent Trio addresses this by splitting planning and review across three spec
 - Schedule, category budget, itemised expenses, checklist, risks and assumptions in the generated result.
 - Deterministic server-side budget reconciliation to the selected currency precision, plus independent schedule-overlap and guest-management checks.
 - Devil's Advocate review, up to two Workhorse correction rounds, and visible approved, warnings or unresolved status.
-- SQLite plan persistence, plan listing/opening/revision/deletion, and saved checklist completion state.
+- Persistent plan listing/opening/revision/deletion and saved checklist completion state.
 - Original animated landing page, event-themed local card artwork, and a separate responsive planner workspace.
 
 Plans are planning recommendations. The application does not reserve venues, book vendors or make purchases. It has no user sign-in or account-based data separation; saved plans belong to the local application database.
@@ -104,14 +104,14 @@ The backend allows a maximum of **two correction rounds** after the initial Work
 | Backend | Node.js (22.13+), TypeScript, Express 5 |
 | AI | Google Gemini API through the official `@google/genai` SDK |
 | Validation | Zod 4 |
-| Database | SQLite through Node's built-in `node:sqlite` module |
+| Database | Local SQLite through Node's built-in `node:sqlite`; Neon Postgres through `pg` when `DATABASE_URL` is set (required on Vercel) |
 | Runtime configuration | `dotenv` |
 | API protections | Helmet and `express-rate-limit` |
 | Tests | Vitest 3 |
 
 ## Project Architecture
 
-In development, the browser loads the Vite app on port `5175`; Vite forwards `/api` calls to Express on port `3003`. The client uses JSON endpoints for saved-plan operations and requests SSE for generation/revision status. In production, the Express server can serve the built frontend and API from the same origin. The backend validates input, orchestrates Gemini requests, applies independent checks, and persists finished plan records to SQLite.
+In development, the browser loads the Vite app on port `5175`; Vite forwards `/api` calls to Express on port `3003`. The client uses JSON endpoints for saved-plan operations and requests SSE for generation/revision status. In production, the Express server can serve the built frontend and API from the same origin. The backend validates input, orchestrates Gemini requests, applies independent checks, and persists finished plan records to SQLite locally or Postgres when `DATABASE_URL` is configured.
 
 ```mermaid
 flowchart LR
@@ -120,13 +120,13 @@ flowchart LR
     API[Express API :3003]
     Workflow[Agent orchestrator and Zod validation]
     Gemini[Google Gemini API]
-    SQLite[(SQLite database)]
+    Store[(SQLite locally / Postgres on Vercel)]
 
     Browser -->|Page and /api requests| Vite
     Vite -->|/api proxy in development| API
     API --> Workflow
     Workflow -->|three structured generation roles| Gemini
-    Workflow -->|save/read plans and checklist state| SQLite
+    Workflow -->|save/read plans and checklist state| Store
     API -->|JSON or SSE events| Browser
 ```
 
@@ -136,7 +136,7 @@ flowchart LR
 .
 ├── public/assets/events/       # Eight local event card artworks and decorative SVGs
 ├── server/
-│   ├── db/                     # SQLite connection, migrations and plan queries
+│   ├── db/                     # SQLite and Postgres repositories, migrations and plan queries
 │   ├── routes/                 # Plan API routes
 │   ├── app.ts                  # Express middleware, health route and API mounting
 │   ├── env.ts                  # Loads server/.env
@@ -212,7 +212,7 @@ cp .env.example server/.env
 Copy-Item .env.example server/.env
 ```
 
-Edit `server/.env` and enter your own `GEMINI_API_KEY`. Keep that file private. `GEMINI_MODEL=auto` discovers a compatible model automatically. No separate database command is required: the server creates the configured SQLite directory/file and applies migrations on startup.
+Edit `server/.env` and enter your own `GEMINI_API_KEY`. Keep that file private. `GEMINI_MODEL=auto` discovers a compatible model automatically. Local development uses SQLite by default and applies migrations on startup. To use Neon locally, set `DATABASE_URL` to its pooled connection string; the backend applies Postgres migrations when it starts handling requests.
 
 Start both the backend and frontend together:
 
@@ -232,9 +232,10 @@ Copy `.env.example` to `server/.env`. The checked-in template has an empty key p
 |---|---|---|
 | `GEMINI_API_KEY` | Server-side authentication to Google Gemini. Required to generate or revise plans; the backend itself can start without it. | For AI planning |
 | `GEMINI_MODEL` | `auto` discovers and verifies a model; a specific listed Gemini model ID can be pinned. Defaults to `auto` when omitted. | No |
+| `DATABASE_URL` | Server-only PostgreSQL connection string. Required on Vercel; optional locally to use Neon instead of SQLite. Use Neon’s pooled connection string for the backend. | Vercel / optional locally |
 | `VITE_API_URL` | Public base URL of the separately deployed backend, with no trailing `/api`. Vite substitutes this value into the frontend at build time. Leave unset for local development, where relative `/api` requests go through the Vite proxy. | For split Vercel deployment |
 | `PORT` | Express server port. Defaults to `3003`. | No |
-| `DATABASE_PATH` | SQLite file path. Defaults to `data/planner.sqlite` locally; the Vercel fallback is `/tmp/agent-trio-planner.sqlite` and is temporary. | No |
+| `DATABASE_PATH` | Local SQLite file path, used only when `DATABASE_URL` is unset. Defaults to `data/planner.sqlite`. | No |
 | `CORS_ORIGIN` | Comma-separated exact browser origins allowed by the API. Defaults to the two local Vite origins. | No |
 
 Example values (replace the key placeholder locally; never commit the real value):
@@ -243,11 +244,12 @@ Example values (replace the key placeholder locally; never commit the real value
 GEMINI_API_KEY=your_gemini_api_key
 GEMINI_MODEL=auto
 PORT=3003
+DATABASE_URL=
 DATABASE_PATH=./data/planner.sqlite
 CORS_ORIGIN=http://localhost:5175,http://127.0.0.1:5175
 ```
 
-`VITE_API_URL` is a frontend build variable and should be set in the frontend Vercel project's environment settings (or in a root `.env.local` for a local split-origin setup); it is not a secret. The server loads backend settings from `server/.env`. `.env.example` is safe to commit; `.env` and `.env.*` are ignored except for `.env.example`.
+`DATABASE_URL` is a secret and must only be set for the backend. On Vercel, configure it with Neon’s pooled Postgres connection string; the backend creates its schema automatically. Local development continues to use SQLite when `DATABASE_URL` is blank or unset. Existing local SQLite plans are not copied to Neon automatically. `VITE_API_URL` is a frontend build variable and should be set in the frontend Vercel project's environment settings (or in a root `.env.local` for a local split-origin setup); it is not a secret. The server loads backend settings from `server/.env`. `.env.example` is safe to commit; `.env` and `.env.*` are ignored except for `.env.example`.
 
 ## API Documentation
 
@@ -299,14 +301,14 @@ Other relevant responses include `400` for invalid JSON or input, `404` for miss
 
 ## Database Structure
 
-The project uses Node's built-in `node:sqlite` API; there is no ORM or separate database server. A versioned migration runs when the backend opens the database. The default file is `data/planner.sqlite`.
+Local development uses Node's built-in `node:sqlite` API, with `data/planner.sqlite` as the default file. When `DATABASE_URL` is set, the backend uses PostgreSQL through `pg`. Postgres migrations are applied automatically under a transaction lock when the backend first handles a request.
 
 | Table | Purpose and stored fields |
 |---|---|
 | `schema_migrations` | Applied migration `version`, `name` and `applied_at` timestamp. |
 | `plans` | `id` primary key; serialized `event_json`, `plan_json`, `agent_activity_json`; constrained review `status`; `created_at` and `updated_at`. An index orders plans by `updated_at`. |
 
-The application keeps event, generated plan and agent details as JSON in the `plans` row. Checklist completion is part of the saved plan JSON and updates the plan's `updated_at` timestamp. Plan creation/revision and checklist updates use SQLite transactions. The database enables foreign keys, WAL journaling and a busy timeout. Failed AI workflows are not inserted or marked as successful.
+The application keeps event, generated plan and agent details as JSON in the `plans` row (`JSONB` on Postgres). Checklist completion is part of the saved plan JSON and updates the plan's `updated_at` timestamp. Plan creation/revision are atomic writes; checklist updates use a transaction and lock the affected Postgres row. Failed AI workflows are not inserted or marked as successful.
 
 ## Key Prompts Used
 
@@ -451,25 +453,21 @@ The root [`vercel.json`](vercel.json) rewrites SPA routes to `index.html` so ref
 | Install Command | `npm ci` (uses `server/package-lock.json`) |
 | Build Command | Leave the default / no separate build command |
 | Output Directory | Not applicable for an Express function |
-| Environment Variables | `GEMINI_API_KEY`, `GEMINI_MODEL=auto`, and `CORS_ORIGIN=https://<frontend-project>.vercel.app` |
+| Environment Variables | `DATABASE_URL` (pooled Neon Postgres URL), `GEMINI_API_KEY`, optional `GEMINI_MODEL=auto`, and `CORS_ORIGIN=https://<frontend-project>.vercel.app` |
 
 `server/index.ts` exports the Express app as the default export for Vercel. It starts a standalone HTTP listener only for local scripts. [`server/vercel.json`](server/vercel.json) allows up to 300 seconds for the multi-agent request; the available maximum depends on the Vercel plan and Function settings. The backend's existing routes remain under `/api`.
 
-### Persistence requirement before production use
-
-The current database is Node's built-in SQLite file. Vercel Functions have a read-only deployment filesystem with temporary writable `/tmp` space; `/tmp` is not durable or shared between function instances. The backend uses `/tmp/agent-trio-planner.sqlite` as a serverless fallback only so the function can start, but saved plans may disappear or be unavailable to another invocation. **Do not treat this as persistent production storage.**
-
-Before relying on saved plans in production, migrate the current SQLite repository to a managed database (for example, PostgreSQL), preserve the `plans` and `schema_migrations` data model, make repository operations compatible with the database driver's request/transaction model, and add the selected provider's server-only connection string (commonly `DATABASE_URL`). This checkout does **not** yet implement `DATABASE_URL`; setting it alone will not switch the database. Retain SQLite for local development and test the external adapter, migrations, plan CRUD and checklist updates across separate function invocations before production use.
+Vercel requires `DATABASE_URL`; without it, the backend stops with a clear configuration error instead of falling back to temporary SQLite storage. Set it to Neon’s pooled Postgres connection string. The backend applies the `schema_migrations` and `plans` schema automatically, and its pool uses Vercel's lifecycle helper to release idle connections before a function instance suspends. Local SQLite remains the default when `DATABASE_URL` is unset. Existing SQLite records are not automatically imported into Neon.
 
 ### Deployment steps
 
 1. Push this project to the Git repository you want to connect.
-2. In Vercel, import that repository to create a **backend** project. Set Root Directory to `server`, Framework Preset to Express, Install Command to `npm ci`, and add `GEMINI_API_KEY` as a secret plus `GEMINI_MODEL=auto` and the production frontend origin as `CORS_ORIGIN`.
+2. Create a Neon database from the Vercel Marketplace and copy its pooled connection string. In Vercel, import the repository to create a **backend** project. Set Root Directory to `server`, Framework Preset to Express, Install Command to `npm ci`, and add `DATABASE_URL`, `GEMINI_API_KEY` as a secret, optional `GEMINI_MODEL=auto`, and the production frontend origin as `CORS_ORIGIN`.
 3. Deploy the backend and copy its production origin, such as `https://<backend-project>.vercel.app`.
 4. Import the same repository again as a separate **frontend** project. Set Root Directory to `.`, Framework Preset to Vite, Install Command to `npm ci`, Build Command to `npm run build`, and Output Directory to `dist`.
 5. Add `VITE_API_URL` to the frontend project's Production environment using the backend origin from step 3, then deploy the frontend.
 6. Set the backend `CORS_ORIGIN` to the exact deployed frontend origin (no trailing slash) and redeploy the backend. Add exact Preview origins separately if you use preview deployments.
-7. Confirm `/api/health` responds on the backend URL, then test plan generation, plan listing/opening, revision, checklist update and deletion from the frontend. These workflows depend on a compatible Gemini key/model. Persistent plan management additionally depends on completing the external database migration above.
+7. Confirm `/api/health` responds on the backend URL, then test plan generation, plan listing/opening, revision, checklist update and deletion from the frontend. These workflows depend on a compatible Gemini key/model and the configured Neon database.
 
 Vercel documentation: [Express](https://vercel.com/docs/frameworks/backend/express), [monorepo Root Directories](https://vercel.com/docs/monorepos), [Vercel Function filesystem](https://vercel.com/docs/functions/runtimes), and [`vercel.json` rewrites](https://vercel.com/docs/project-configuration/vercel-json).
 
@@ -481,7 +479,7 @@ npm run build
 npm start
 ```
 
-`npm start` launches the compiled Express server, which serves the frontend from `dist/` and the API from the same origin. Set `GEMINI_API_KEY`, optional `GEMINI_MODEL`, `PORT`, `DATABASE_PATH` and (if using a separate browser origin) `CORS_ORIGIN` in the hosting environment. The host must run Node.js 22.13 or newer and provide a persistent writable location for the SQLite database.
+`npm start` launches the compiled Express server, which serves the frontend from `dist/` and the API from the same origin. Set `GEMINI_API_KEY`, optional `GEMINI_MODEL`, `PORT`, and (if using a separate browser origin) `CORS_ORIGIN` in the hosting environment. Set `DATABASE_URL` to use Neon/Postgres; otherwise, the server uses SQLite at `DATABASE_PATH` and the host must provide persistent writable storage. The host must run Node.js 22.13 or newer.
 
 - **Live application URL:** Not deployed / add URL when available.
 - **Frontend Vercel URL:** Add after deployment.
