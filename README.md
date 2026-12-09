@@ -145,7 +145,10 @@ flowchart LR
 │   ├── provider.ts             # Gemini discovery, selection and requests
 │   ├── schemas.ts              # Input and structured AI output schemas
 │   ├── types.ts                # Plan and workflow types
-│   └── index.ts                # Server entry point
+│   ├── index.ts                # Local server and Vercel Express entry
+│   ├── package.json            # Isolated backend deploy dependencies
+│   ├── package-lock.json
+│   └── vercel.json             # Backend Function duration
 ├── src/
 │   ├── components/ui/          # Preserved Glyph Fan animated landing page
 │   ├── planner/                # Planner page, API client and dashboard components
@@ -159,6 +162,7 @@ flowchart LR
 ├── package-lock.json
 ├── PROMPT.md                  # Prompt record, summaries and runtime instructions
 ├── vite.config.ts
+├── vercel.json                # Frontend SPA fallback
 └── LICENSE
 ```
 
@@ -228,8 +232,9 @@ Copy `.env.example` to `server/.env`. The checked-in template has an empty key p
 |---|---|---|
 | `GEMINI_API_KEY` | Server-side authentication to Google Gemini. Required to generate or revise plans; the backend itself can start without it. | For AI planning |
 | `GEMINI_MODEL` | `auto` discovers and verifies a model; a specific listed Gemini model ID can be pinned. Defaults to `auto` when omitted. | No |
+| `VITE_API_URL` | Public base URL of the separately deployed backend, with no trailing `/api`. Vite substitutes this value into the frontend at build time. Leave unset for local development, where relative `/api` requests go through the Vite proxy. | For split Vercel deployment |
 | `PORT` | Express server port. Defaults to `3003`. | No |
-| `DATABASE_PATH` | SQLite file path. Defaults to `data/planner.sqlite`. | No |
+| `DATABASE_PATH` | SQLite file path. Defaults to `data/planner.sqlite` locally; the Vercel fallback is `/tmp/agent-trio-planner.sqlite` and is temporary. | No |
 | `CORS_ORIGIN` | Comma-separated exact browser origins allowed by the API. Defaults to the two local Vite origins. | No |
 
 Example values (replace the key placeholder locally; never commit the real value):
@@ -242,7 +247,7 @@ DATABASE_PATH=./data/planner.sqlite
 CORS_ORIGIN=http://localhost:5175,http://127.0.0.1:5175
 ```
 
-The server loads `server/.env`. `.env.example` is safe to commit; `.env` and `.env.*` are ignored except for `.env.example`.
+`VITE_API_URL` is a frontend build variable and should be set in the frontend Vercel project's environment settings (or in a root `.env.local` for a local split-origin setup); it is not a secret. The server loads backend settings from `server/.env`. `.env.example` is safe to commit; `.env` and `.env.*` are ignored except for `.env.example`.
 
 ## API Documentation
 
@@ -408,7 +413,7 @@ npm run typecheck
 npm run build
 ```
 
-Verification performed for this documentation update on **2026-12-09**: `npm test` passed (2 test files, 11 tests); `npm run build` passed, including frontend and backend TypeScript checks, server compilation and Vite production build. The test suite does not prove live Gemini availability; runtime generation still requires a valid key, model access and quota.
+Verification performed for the Vercel preparation on **2026-12-09**: `npm test` passed (2 test files, 11 tests); `npm run build` passed, including frontend/backend TypeScript checks, server compilation and Vite production build. A local Express smoke check passed for health, plan listing, invalid-generation validation, missing-plan get/revise/checklist/delete responses, and a configured CORS preflight. It did not send a valid generation request to Gemini or test a deployed Vercel URL. The automated suite mocks provider responses; live generation still requires a valid key, model access and quota.
 
 ## Screenshots
 
@@ -422,7 +427,53 @@ These are filenames to add later, not existing screenshots.
 
 ## Deployment
 
-No deployment provider configuration, container definition or CI deployment workflow is present in this repository. A production build and single Node service are supported by the existing scripts:
+The repository uses a single root Vite app (`src/`, `public/`) and a backend in `server/`; there are no `frontend/` or `backend/` directories in this checkout. Two Vercel projects can use the same Git repository with different Root Directory settings.
+
+### Frontend Vercel project
+
+| Setting | Value |
+|---|---|
+| Root Directory | `.` (repository root) |
+| Framework Preset | Vite |
+| Install Command | `npm ci` |
+| Build Command | `npm run build` |
+| Output Directory | `dist` |
+| Environment Variable | `VITE_API_URL=https://<backend-project>.vercel.app` |
+
+The root [`vercel.json`](vercel.json) rewrites SPA routes to `index.html` so refreshing `/planner` works. Set `VITE_API_URL` to the backend origin only; the frontend adds `/api/...` to it. This value is public and is embedded at build time, so redeploy the frontend after changing it.
+
+### Backend Vercel project
+
+| Setting | Value |
+|---|---|
+| Root Directory | `server` |
+| Framework Preset | Express |
+| Install Command | `npm ci` (uses `server/package-lock.json`) |
+| Build Command | Leave the default / no separate build command |
+| Output Directory | Not applicable for an Express function |
+| Environment Variables | `GEMINI_API_KEY`, `GEMINI_MODEL=auto`, and `CORS_ORIGIN=https://<frontend-project>.vercel.app` |
+
+`server/index.ts` exports the Express app as the default export for Vercel. It starts a standalone HTTP listener only for local scripts. [`server/vercel.json`](server/vercel.json) allows up to 300 seconds for the multi-agent request; the available maximum depends on the Vercel plan and Function settings. The backend's existing routes remain under `/api`.
+
+### Persistence requirement before production use
+
+The current database is Node's built-in SQLite file. Vercel Functions have a read-only deployment filesystem with temporary writable `/tmp` space; `/tmp` is not durable or shared between function instances. The backend uses `/tmp/agent-trio-planner.sqlite` as a serverless fallback only so the function can start, but saved plans may disappear or be unavailable to another invocation. **Do not treat this as persistent production storage.**
+
+Before relying on saved plans in production, migrate the current SQLite repository to a managed database (for example, PostgreSQL), preserve the `plans` and `schema_migrations` data model, make repository operations compatible with the database driver's request/transaction model, and add the selected provider's server-only connection string (commonly `DATABASE_URL`). This checkout does **not** yet implement `DATABASE_URL`; setting it alone will not switch the database. Retain SQLite for local development and test the external adapter, migrations, plan CRUD and checklist updates across separate function invocations before production use.
+
+### Deployment steps
+
+1. Push this project to the Git repository you want to connect.
+2. In Vercel, import that repository to create a **backend** project. Set Root Directory to `server`, Framework Preset to Express, Install Command to `npm ci`, and add `GEMINI_API_KEY` as a secret plus `GEMINI_MODEL=auto` and the production frontend origin as `CORS_ORIGIN`.
+3. Deploy the backend and copy its production origin, such as `https://<backend-project>.vercel.app`.
+4. Import the same repository again as a separate **frontend** project. Set Root Directory to `.`, Framework Preset to Vite, Install Command to `npm ci`, Build Command to `npm run build`, and Output Directory to `dist`.
+5. Add `VITE_API_URL` to the frontend project's Production environment using the backend origin from step 3, then deploy the frontend.
+6. Set the backend `CORS_ORIGIN` to the exact deployed frontend origin (no trailing slash) and redeploy the backend. Add exact Preview origins separately if you use preview deployments.
+7. Confirm `/api/health` responds on the backend URL, then test plan generation, plan listing/opening, revision, checklist update and deletion from the frontend. These workflows depend on a compatible Gemini key/model. Persistent plan management additionally depends on completing the external database migration above.
+
+Vercel documentation: [Express](https://vercel.com/docs/frameworks/backend/express), [monorepo Root Directories](https://vercel.com/docs/monorepos), [Vercel Function filesystem](https://vercel.com/docs/functions/runtimes), and [`vercel.json` rewrites](https://vercel.com/docs/project-configuration/vercel-json).
+
+For non-Vercel production builds, the existing single Node service can still be run with:
 
 ```bash
 npm ci
@@ -430,9 +481,11 @@ npm run build
 npm start
 ```
 
-`npm start` launches the compiled Express server, which serves the frontend from `dist/` and the API from the same origin. Set `GEMINI_API_KEY`, optional `GEMINI_MODEL`, `PORT`, `DATABASE_PATH` and (if using a separate browser origin) `CORS_ORIGIN` in the hosting environment. The host must run Node.js 22.13 or newer and provide a persistent writable location for the SQLite database. The current Helmet content security policy is configured for same-origin API connections; a split-origin deployment would need its policy reviewed as well as its CORS setting.
+`npm start` launches the compiled Express server, which serves the frontend from `dist/` and the API from the same origin. Set `GEMINI_API_KEY`, optional `GEMINI_MODEL`, `PORT`, `DATABASE_PATH` and (if using a separate browser origin) `CORS_ORIGIN` in the hosting environment. The host must run Node.js 22.13 or newer and provide a persistent writable location for the SQLite database.
 
 - **Live application URL:** Not deployed / add URL when available.
+- **Frontend Vercel URL:** Add after deployment.
+- **Backend Vercel URL:** Add after deployment.
 - **GitHub repository URL:** Add the submitted repository URL.
 
 ## Security

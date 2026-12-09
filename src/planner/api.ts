@@ -1,12 +1,18 @@
 import type { AgentProgress, EventInput, PlanRecord, PlanSummary, WorkflowEvent } from "./types"
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "")
+
+function apiUrl(path: string): string {
+  return API_BASE_URL ? `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}` : path
+}
+
 async function readError(response: Response): Promise<string> {
   const body = await response.json().catch(() => null) as { error?: { message?: string } } | null
   return body?.error?.message || `Request failed (${response.status}). Please try again.`
 }
 
 async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...init?.headers } })
+  const response = await fetch(apiUrl(url), { ...init, headers: { "Content-Type": "application/json", ...init?.headers } })
   if (!response.ok) throw new Error(await readError(response))
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
@@ -43,7 +49,7 @@ export async function runPlanWorkflow(
   payload: EventInput | { revisionNote: string },
   onProgress: (progress: AgentProgress) => void,
 ): Promise<PlanRecord> {
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(url), {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
     body: JSON.stringify(payload),
