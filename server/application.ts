@@ -1,4 +1,4 @@
-import express, { type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express"
+import express, { type ErrorRequestHandler, type Express, type NextFunction, type Request, type Response } from "express"
 import { rateLimit } from "express-rate-limit"
 import { default as helmet } from "helmet"
 import type { DatabaseSync } from "node:sqlite"
@@ -9,8 +9,7 @@ import { HttpError } from "./errors.js"
 
 export type AppOptions = { webRoot?: string }
 
-export function createApp(db: DatabaseSync, options: AppOptions = {}) {
-  const app = express()
+export function configureApp(app: Express, db: DatabaseSync, options: AppOptions = {}): void {
   const allowedOrigins = new Set((process.env.CORS_ORIGIN || "http://localhost:5175,http://127.0.0.1:5175")
     .split(",").map((origin) => origin.trim()).filter(Boolean))
 
@@ -84,5 +83,4 @@ export function createApp(db: DatabaseSync, options: AppOptions = {}) {
     response.status(statusCode).json({ error: { code: statusCode === 500 ? "internal_error" : "request_error", message } })
   }
   app.use(errors)
-  return app
 }

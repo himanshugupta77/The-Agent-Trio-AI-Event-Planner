@@ -1,15 +1,17 @@
 import "./env.js"
+import express from "express"
 import { createServer } from "node:http"
 import { fileURLToPath } from "node:url"
 import { dirname, resolve } from "node:path"
-import { createApp } from "./application.js"
+import { configureApp } from "./application.js"
 import { openDatabase } from "./db/database.js"
 
 const isVercel = process.env.VERCEL === "1"
 const databasePath = process.env.DATABASE_PATH || (isVercel ? "/tmp/agent-trio-planner.sqlite" : undefined)
 const database = openDatabase(databasePath)
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const app = createApp(database, isVercel ? {} : { webRoot: resolve(projectRoot, "dist") })
+const app = express()
+configureApp(app, database, isVercel ? {} : { webRoot: resolve(projectRoot, "dist") })
 
 export default app
 
