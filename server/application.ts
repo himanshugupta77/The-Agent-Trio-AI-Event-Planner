@@ -1,6 +1,6 @@
 import express, { type ErrorRequestHandler, type Express, type NextFunction, type Request, type Response } from "express"
 import { rateLimit } from "express-rate-limit"
-import { default as helmet } from "helmet"
+import * as helmetModule from "helmet"
 import type { DatabaseSync } from "node:sqlite"
 import { resolve } from "node:path"
 import { createPlansRouter } from "./routes/plans.js"
@@ -14,7 +14,7 @@ export function configureApp(app: Express, db: DatabaseSync, options: AppOptions
     .split(",").map((origin) => origin.trim()).filter(Boolean))
 
   app.disable("x-powered-by")
-  app.use(helmet({
+  app.use(helmetModule.default({
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
