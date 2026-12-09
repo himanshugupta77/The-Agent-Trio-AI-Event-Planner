@@ -1,6 +1,6 @@
 import express, { type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express"
-import rateLimit from "express-rate-limit"
-import helmet from "helmet"
+import { rateLimit } from "express-rate-limit"
+import { default as helmet } from "helmet"
 import type { DatabaseSync } from "node:sqlite"
 import { resolve } from "node:path"
 import { createPlansRouter } from "./routes/plans.js"
