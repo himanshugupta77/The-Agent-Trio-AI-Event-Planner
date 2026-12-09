@@ -28,6 +28,7 @@ export function configureApp(app: Express, db: PlanRepository, options: AppOptio
     .split(",").map((origin) => origin.trim()).filter(Boolean))
 
   app.disable("x-powered-by")
+  if (process.env.VERCEL === "1") app.set("trust proxy", 1)
   app.use(
     contentSecurityPolicy({
       directives: {

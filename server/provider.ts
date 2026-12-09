@@ -3,7 +3,18 @@ import { createHash } from "node:crypto"
 import { GoogleGenAI, type Model } from "@google/genai"
 import { z } from "zod"
 
-const MODEL_CACHE_MS = 15 * 60 * 1000
+const MODEL_CACHE_MS = 60 * 60 * 1000
+const GEMINI_HTTP_OPTIONS = {
+  timeout: 45_000,
+  retryOptions: {
+    attempts: 2,
+    initialDelay: 0.5,
+    maxDelay: 1,
+    expBase: 2,
+    jitter: 0.25,
+    httpStatusCodes: [408, 500, 502, 503, 504, 529],
+  },
+}
 const GEMINI_NOT_CONFIGURED_MESSAGE = "Gemini API is not configured. Please add your GEMINI_API_KEY to the backend .env file."
 const PROBE_SCHEMA = z.object({ ok: z.boolean() }).strict()
 const ALLOWED_SCHEMA_KEYS = new Set([
@@ -120,6 +131,17 @@ function providerError(error: unknown, operation: "listing" | "probe" | "generat
     : "Gemini could not be reached. Check the backend network connection and retry.", 502)
 }
 
+function logProviderFailure(error: unknown, operation: "listing" | "probe" | "generation"): void {
+  const details: { operation: string; status?: number; errorName?: string; errorCode?: string | number } = { operation }
+  const status = apiStatus(error)
+  if (status !== undefined) details.status = status
+  if (error instanceof Error) details.errorName = error.name
+  if (error && typeof error === "object" && "code" in error && (typeof error.code === "string" || typeof error.code === "number")) {
+    details.errorCode = error.code
+  }
+  console.warn("Gemini request failed", details)
+}
+
 async function probeModel(client: GoogleGenAI, model: string): Promise<void> {
   let response
   try {
@@ -133,6 +155,7 @@ async function probeModel(client: GoogleGenAI, model: string): Promise<void> {
       },
     })
   } catch (error) {
+    logProviderFailure(error, "probe")
     throw providerError(error, "probe")
   }
   const output = response.text
@@ -152,6 +175,7 @@ export async function discoverModel(client: GoogleGenAI, configured: string): Pr
     models = []
     for await (const model of pager) models.push(model as ModelActionMetadata)
   } catch (error) {
+    logProviderFailure(error, "listing")
     throw providerError(error, "listing")
   }
 
@@ -201,7 +225,7 @@ async function getSelectedModel(): Promise<SelectedModel> {
   if (pending) return pending
 
   const selection = (async () => {
-    const client = new GoogleGenAI({ apiKey })
+    const client = new GoogleGenAI({ apiKey, httpOptions: GEMINI_HTTP_OPTIONS })
     const model = await discoverModel(client, configured)
     const selected = { client, model, expiresAt: Date.now() + MODEL_CACHE_MS }
     selectedModels.set(cacheKey, selected)
@@ -223,6 +247,7 @@ export async function requestJson<T>(instructions: string, input: unknown, maxOu
   const selected = await getSelectedModel()
   const outputSchema = schema || z.record(z.string(), z.unknown()) as z.ZodType<T>
   let response
+  const startedAt = Date.now()
   try {
     response = await selected.client.models.generateContent({
       model: selected.model,
@@ -234,8 +259,12 @@ export async function requestJson<T>(instructions: string, input: unknown, maxOu
       },
     })
   } catch (error) {
+    logProviderFailure(error, "generation")
+    console.warn("Gemini generation duration", { model: selected.model, durationMs: Date.now() - startedAt })
     throw providerError(error, "generation")
   }
+
+  console.info("Gemini generation completed", { model: selected.model, durationMs: Date.now() - startedAt })
 
   const output = response.text
   if (!output) throw new AiProviderError("Gemini returned an empty structured response. Please retry.", 502)
