@@ -114,21 +114,21 @@ async function execute(request: Request, response: Response, db: DatabaseSync, t
 
 export function createPlansRouter(db: DatabaseSync, generationLimiter: ReturnType<typeof import("express-rate-limit").rateLimit>): Router {
   const router = Router()
-  router.get("/", (_request, response) => response.json({ plans: listPlans(db) }))
-  router.post("/generate", generationLimiter, async (request, response) => execute(request, response, db, "generate"))
-  router.get("/:id", (request, response) => {
+  router.get("/", (_request: Request, response: Response) => response.json({ plans: listPlans(db) }))
+  router.post("/generate", generationLimiter, async (request: Request, response: Response) => execute(request, response, db, "generate"))
+  router.get("/:id", (request: Request, response: Response) => {
     const plan = getPlan(db, routeParam(request, "id"))
     if (!plan) throw new HttpError(404, "plan_not_found", "This saved plan could not be found.")
     response.json({ plan })
   })
-  router.post("/:id/revise", generationLimiter, async (request, response) => execute(request, response, db, "revise"))
-  router.patch("/:id/checklist/:itemId", (request, response) => {
+  router.post("/:id/revise", generationLimiter, async (request: Request, response: Response) => execute(request, response, db, "revise"))
+  router.patch("/:id/checklist/:itemId", (request: Request, response: Response) => {
     const input = validateBody(checklistUpdateSchema, request.body)
     const plan = updateChecklistItem(db, routeParam(request, "id"), routeParam(request, "itemId"), input.completed)
     if (!plan) throw new HttpError(404, "plan_item_not_found", "This plan or checklist item could not be found.")
     response.json({ plan })
   })
-  router.delete("/:id", (request, response) => {
+  router.delete("/:id", (request: Request, response: Response) => {
     if (!deletePlan(db, routeParam(request, "id"))) throw new HttpError(404, "plan_not_found", "This saved plan could not be found.")
     response.status(204).end()
   })

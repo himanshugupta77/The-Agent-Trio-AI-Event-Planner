@@ -1,4 +1,4 @@
-import express, { type ErrorRequestHandler, type Request, type Response, type NextFunction } from "express"
+import express, { type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express"
 import rateLimit from "express-rate-limit"
 import helmet from "helmet"
 import type { DatabaseSync } from "node:sqlite"
@@ -49,16 +49,16 @@ export function createApp(db: DatabaseSync, options: AppOptions = {}) {
     limit: 10,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    handler: (_request, response) => response.status(429).json({ error: { code: "rate_limited", message: "Planning requests are temporarily rate limited. Please wait a few minutes and retry." } }),
+    handler: (_request: Request, response: Response) => response.status(429).json({ error: { code: "rate_limited", message: "Planning requests are temporarily rate limited. Please wait a few minutes and retry." } }),
   })
 
-  app.get("/api/health", (_request, response) => response.json({ ok: true, aiConfigured: hasAiCredentials(), database: "connected" }))
+  app.get("/api/health", (_request: Request, response: Response) => response.json({ ok: true, aiConfigured: hasAiCredentials(), database: "connected" }))
   app.use("/api/plans", createPlansRouter(db, generationLimiter))
 
   if (options.webRoot) {
     const webRoot = resolve(options.webRoot)
     app.use(express.static(webRoot, { index: false, maxAge: "1h" }))
-    app.use((request, response, next) => {
+    app.use((request: Request, response: Response, next: NextFunction) => {
       if (request.method === "GET" && request.accepts("html") && !request.path.startsWith("/api/")) {
         response.sendFile(resolve(webRoot, "index.html"))
         return
@@ -67,7 +67,7 @@ export function createApp(db: DatabaseSync, options: AppOptions = {}) {
     })
   }
 
-  app.use((_request, _response, next) => next(new HttpError(404, "not_found", "The requested resource could not be found.")))
+  app.use((_request: Request, _response: Response, next: NextFunction) => next(new HttpError(404, "not_found", "The requested resource could not be found.")))
 
   const errors: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
     if (response.headersSent) return
