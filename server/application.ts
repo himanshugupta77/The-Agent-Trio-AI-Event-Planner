@@ -15,15 +15,15 @@ import {
   xPoweredBy,
   xXssProtection,
 } from "helmet"
-import type { DatabaseSync } from "node:sqlite"
 import { resolve } from "node:path"
 import { createPlansRouter } from "./routes/plans.js"
 import { hasAiCredentials } from "./provider.js"
 import { HttpError } from "./errors.js"
+import type { PlanRepository } from "./db/repository.js"
 
 export type AppOptions = { webRoot?: string }
 
-export function configureApp(app: Express, db: DatabaseSync, options: AppOptions = {}): void {
+export function configureApp(app: Express, db: PlanRepository, options: AppOptions = {}): void {
   const allowedOrigins = new Set((process.env.CORS_ORIGIN || "http://localhost:5175,http://127.0.0.1:5175")
     .split(",").map((origin) => origin.trim()).filter(Boolean))
 
@@ -69,6 +69,15 @@ export function configureApp(app: Express, db: DatabaseSync, options: AppOptions
   })
 
   app.use(express.json({ limit: "32kb", type: "application/json" }))
+  app.use(async (_request: Request, _response: Response, next: NextFunction) => {
+    try {
+      await db.initialize()
+      next()
+    } catch (error) {
+      next(error)
+    }
+  })
+
   const generationLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 10,
