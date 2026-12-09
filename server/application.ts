@@ -1,6 +1,20 @@
 import express, { type ErrorRequestHandler, type Express, type NextFunction, type Request, type Response } from "express"
 import { rateLimit } from "express-rate-limit"
-import * as helmetModule from "helmet"
+import {
+  contentSecurityPolicy,
+  crossOriginOpenerPolicy,
+  crossOriginResourcePolicy,
+  originAgentCluster,
+  referrerPolicy,
+  strictTransportSecurity,
+  xContentTypeOptions,
+  xDnsPrefetchControl,
+  xDownloadOptions,
+  xFrameOptions,
+  xPermittedCrossDomainPolicies,
+  xPoweredBy,
+  xXssProtection,
+} from "helmet"
 import type { DatabaseSync } from "node:sqlite"
 import { resolve } from "node:path"
 import { createPlansRouter } from "./routes/plans.js"
@@ -14,8 +28,8 @@ export function configureApp(app: Express, db: DatabaseSync, options: AppOptions
     .split(",").map((origin) => origin.trim()).filter(Boolean))
 
   app.disable("x-powered-by")
-  app.use(helmetModule.default({
-    contentSecurityPolicy: {
+  app.use(
+    contentSecurityPolicy({
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
@@ -27,8 +41,20 @@ export function configureApp(app: Express, db: DatabaseSync, options: AppOptions
         baseUri: ["'self'"],
         frameAncestors: ["'none'"],
       },
-    },
-  }))
+    }),
+    crossOriginOpenerPolicy(),
+    crossOriginResourcePolicy(),
+    originAgentCluster(),
+    referrerPolicy(),
+    strictTransportSecurity(),
+    xContentTypeOptions(),
+    xDnsPrefetchControl(),
+    xDownloadOptions(),
+    xFrameOptions(),
+    xPermittedCrossDomainPolicies(),
+    xPoweredBy(),
+    xXssProtection(),
+  )
 
   app.use((request: Request, response: Response, next: NextFunction) => {
     const origin = request.get("origin")
